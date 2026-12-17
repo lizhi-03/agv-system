@@ -1,0 +1,19 @@
+map: HZ3-2F
+floor: 2F
+# 由 configs 生成：左侧（二楼）平面图，该厂房内墙/外框内缘西南角
+origin_mm: [24148635.27, 10526362.57]
+extent_m: [96, 46]
+cell_m: 0.5
+inflate_m: 0.4
+walls: [WALL, A-Wall, PUB_WALL, WALL-MOVE]
+windows: [WINDOW]
+columns: [COLUMN, 柱子, 钢柱, L079]
+stairs: [L019]
+equipment: L098
+machine: [{layer: '0', width_mm: 1300, height_mm: 18300}]
+machine_count: 78
+lift: [{layer: '0', width_mm: 4000, height_mm: 3200}, {layer: '0', width_mm: 4500, height_mm: 3010}]
+rail_lift_block: B1194
+references: []
+stations: []
+description: 仿真草图，单位米。W 编号临时（北排从西往东，再南排），工位未核实。
