@@ -17,7 +17,7 @@ POINT_FLOORS = {"HZ1-1F", "HZ2-1F"}
 CELL, INFLATE = 0.5, 0.4
 PARKING_MIN_GAP = 4      # 停靠位两两曼哈顿距离至少 4 格（2 m）
 AISLE_MIN = 2            # 主通道柱位处至少 2 格（02 文档：主通道宽度至少 2 格）
-# 已确认的例外（devlog）：HZ5 主通道柱位处只剩 1 格单车道，保留真实结构
+# 已确认的例外（devlog）：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，必须登记为互斥窄通道（narrowPassages）
 AISLE_ACCEPTED = {"HZ5-1F", "HZ5-2F"}
 RAIL_BLOCK_DX = 1.19     # 天轨站图块 B1194 中心相对基点向东 1.19 m（图块范围 -1.19…3.58 m）
 # 已确认暂不标注的工位（devlog：HZ5-2F 西头 6 台，待现场确认）
@@ -95,7 +95,15 @@ def check(path, n):
         notes.append(f"主通道净宽 {min(free)}–{max(free)} 格")
         if min(free) < AISLE_MIN * 2:  # 柱位处两侧各一条车道，每条至少 AISLE_MIN 格
             msg = f"主通道柱位处只剩 {min(free)} 格"
-            (notes if n in AISLE_ACCEPTED else problems).append(msg + ("（已确认保留）" if n in AISLE_ACCEPTED else ""))
+            if n in AISLE_ACCEPTED:
+                # 已确认保留的窄处必须全部登记为互斥窄通道
+                xs_all = range(min(xs), max(xs) + 1)
+                narrow = {x for x, f in zip(xs_all, free) if 0 < f < AISLE_MIN * 2}
+                covered = {x for p in m.get("narrowPassages", []) if p.get("policy") == "mutex" for x in range(p["x0"], p["x1"] + 1)}
+                if narrow - covered: problems.append(f"窄处未登记为互斥窄通道: x={sorted(narrow - covered)}")
+                else: notes.append(msg + f"，已登记 {len(m['narrowPassages'])} 段互斥窄通道")
+            else:
+                problems.append(msg)
     # 接驳点与天轨提升机图块位置
     bases = [r["xy_m"] for r in m.get("references", []) if r.get("kind") == "提升机图块基点"]
     for h in (s for s in st if s["type"] == "handover"):

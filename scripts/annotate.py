@@ -17,6 +17,28 @@ def bfs(B, start):
     return seen
 report = []
 
+# 用户 12-17 确认：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，仿真中设为窄通道、互斥通行（同一时刻只允许一台 AGV 占用，禁止会车）
+NARROW_MUTEX = {'HZ5-1F', 'HZ5-2F'}
+NARROW_MIN = 4  # 两侧工位行之间可走格少于 4（即柱位处每侧不足 2 格）视为窄通道
+
+
+def narrow_passages(B, st):
+    """主通道（工位最多的两行之间）里，可走格不足 NARROW_MIN 的相邻列合并成一段。"""
+    from collections import Counter
+    wsc = [(s['x'], s['y']) for s in st if s['type'] == 'workstation' and 'note' not in s and 'name' not in s]
+    (ya, _), (yb, _) = Counter(y for _, y in wsc).most_common(2)
+    y0, y1 = sorted((ya, yb))
+    xs = [x for x, y in wsc if y in (y0, y1)]
+    cols = [x for x in range(min(xs), max(xs) + 1)
+            if 0 < sum(1 for y in range(y0 + 1, y1) if not B[y][x]) < NARROW_MIN]
+    segs = []
+    for x in cols:
+        if segs and x == segs[-1][1] + 1: segs[-1][1] = x
+        else: segs.append([x, x])
+    return [dict(id=f'N{i}', x0=a, x1=b, y0=y0 + 1, y1=y1 - 1, policy='mutex',
+                 note='柱位窄通道 1 m，禁止会车，同一时刻只允许一台 AGV 占用；实际安全性需按 AGV 外形和现场净距复核')
+            for i, (a, b) in enumerate(segs, 1)]
+
 def describe(name, st, flagged, special):
     """按标注现状写 description（仿真假设，详见 devlog.md）。"""
     base = '仿真草图，单位米，格长 0.5 m，膨胀 0.4 m，西南内墙角为原点。'
@@ -99,7 +121,12 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
                 while (nx, ny) in r2 and (nx, ny) not in occupied: n += 1; nx += a; ny += b
                 widths.append((n, s_['id'])); break
     m['stations'] = st
+    if m['mapName'] in NARROW_MUTEX:
+        m['narrowPassages'] = narrow_passages(B, st)
     m['description'] = describe(m['mapName'], st, flagged, special)
+    if m.get('narrowPassages'):
+        m['description'] += f"主通道柱位处 {len(m['narrowPassages'])} 段窄通道（2 格，1 m），互斥通行。"
+
     report.append(dict(map=m['mapName'], special=special, flagged=flagged, cut=cut, lonely=lonely, min_clear=min(widths) if widths else None))
     json.dump(m, open(out, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
     print(path, len(st), 'W', sum(s['type']=='workstation' for s in st), '改用另一端:', flagged, '走不到:', problems)
