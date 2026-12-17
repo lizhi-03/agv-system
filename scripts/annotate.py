@@ -19,7 +19,13 @@ report = []
 
 # 用户 12-17 确认：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，仿真中设为窄通道、互斥通行（同一时刻只允许一台 AGV 占用，禁止会车）
 NARROW_MUTEX = {'HZ5-1F', 'HZ5-2F'}
-NARROW_MIN = 4  # 两侧工位行之间可走格少于 4（即柱位处每侧不足 2 格）视为窄通道
+NARROW_MIN = 4
+# 复查意见（12-17）：HZ1-2F、HZ4-2F 东端小房间把主通道分成两条 3 格宽支路，工位在支路正中行，也登记为互斥窄通道
+# (x0, x1, y0, y1, 名称)，从小房间墙体西端起到东墙
+BRANCH_MUTEX = {
+    'HZ1-2F': [(243, 254, 42, 44, '东端南支路'), (245, 254, 47, 49, '东端北支路')],
+    'HZ4-2F': [(227, 238, 42, 44, '东端南支路'), (229, 238, 47, 49, '东端北支路')],
+}  # 两侧工位行之间可走格少于 4（即柱位处每侧不足 2 格）视为窄通道
 
 
 def narrow_passages(B, st):
@@ -123,9 +129,14 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
     m['stations'] = st
     if m['mapName'] in NARROW_MUTEX:
         m['narrowPassages'] = narrow_passages(B, st)
+    if m['mapName'] in BRANCH_MUTEX:
+        m['narrowPassages'] = [dict(id=f'N{i}', x0=a, x1=b, y0=c, y1=d, policy='mutex',
+                                    note=f'{name}：工位在支路正中，两侧各剩 1 格，同一时刻只允许一台 AGV 进入；实际安全性需按 AGV 外形和现场净距复核')
+                               for i, (a, b, c, d, name) in enumerate(BRANCH_MUTEX[m['mapName']], 1)]
     m['description'] = describe(m['mapName'], st, flagged, special)
     if m.get('narrowPassages'):
-        m['description'] += f"主通道柱位处 {len(m['narrowPassages'])} 段窄通道（2 格，1 m），互斥通行。"
+        m['description'] += (f"主通道柱位处 {len(m['narrowPassages'])} 段窄通道（2 格，1 m），互斥通行。" if m['mapName'] in NARROW_MUTEX
+                             else f"东端 {len(m['narrowPassages'])} 条支路为互斥窄通道。")
 
     report.append(dict(map=m['mapName'], special=special, flagged=flagged, cut=cut, lonely=lonely, min_clear=min(widths) if widths else None))
     json.dump(m, open(out, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))

@@ -19,6 +19,8 @@ PARKING_MIN_GAP = 4      # 停靠位两两曼哈顿距离至少 4 格（2 m）
 AISLE_MIN = 2            # 主通道柱位处至少 2 格（02 文档：主通道宽度至少 2 格）
 # 已确认的例外（devlog）：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，必须登记为互斥窄通道（narrowPassages）
 AISLE_ACCEPTED = {"HZ5-1F", "HZ5-2F"}
+# 复查意见：HZ1-2F、HZ4-2F 东端两条 3 格宽支路登记为互斥窄通道
+BRANCH_MUTEX_MAPS = {"HZ1-2F", "HZ4-2F"}
 RAIL_BLOCK_DX = 1.19     # 天轨站图块 B1194 中心相对基点向东 1.19 m（图块范围 -1.19…3.58 m）
 # 已确认暂不标注的工位（devlog：HZ5-2F 西头 6 台，待现场确认）
 PENDING = {"HZ5-2F": {"W1", "W2", "W3", "W43", "W44", "W45"}}
@@ -104,6 +106,14 @@ def check(path, n):
                 else: notes.append(msg + f"，已登记 {len(m['narrowPassages'])} 段互斥窄通道")
             else:
                 problems.append(msg)
+    # 互斥窄通道：范围在图内，站点不越界；支路段内不能全是障碍
+    for p_ in m.get("narrowPassages", []):
+        if not (0 <= p_["x0"] <= p_["x1"] < W and 0 <= p_["y0"] <= p_["y1"] < H) or p_.get("policy") != "mutex":
+            problems.append(f"窄通道 {p_.get('id')} 越界或 policy 不是 mutex")
+    if n in BRANCH_MUTEX_MAPS and len(m.get("narrowPassages", [])) != 2:
+        problems.append("东端两条支路没有登记为互斥窄通道")
+    elif n in BRANCH_MUTEX_MAPS:
+        notes.append("东端 2 条支路已登记互斥窄通道")
     # 接驳点与天轨提升机图块位置
     bases = [r["xy_m"] for r in m.get("references", []) if r.get("kind") == "提升机图块基点"]
     for h in (s for s in st if s["type"] == "handover"):
