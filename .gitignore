@@ -12,3 +12,7 @@
 *.jar
 /agv/
 /agv-service/agv/
+
+# 原始图纸不入库（dwg2grid 的输入）
+/data/raw/
+__pycache__/

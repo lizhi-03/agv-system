@@ -1,0 +1,20 @@
+map: HZ2-1F
+floor: 1F
+# 由 configs 生成：右侧（一楼）平面图，该厂房内墙/外框内缘西南角
+origin_mm: [24483738.27, 10467364.57]
+extent_m: [112, 46]
+cell_m: 0.5
+inflate_m: 0.4
+walls: [WALL, A-Wall, PUB_WALL, WALL-MOVE]
+windows: [WINDOW]
+columns: [COLUMN, 柱子, 钢柱, L079]
+stairs: [L019]
+equipment: L098
+machine: []
+machine_count: 0
+lift: [{layer: '0', width_mm: 3800, height_mm: 3200}]
+extra: [{layer: '0', width_mm: 1300, height_mm: 13020}]
+rail_lift_block: B1194
+references: []
+stations: []
+description: 仿真草图，单位米。络筒层，57 台络筒机按障碍处理，无 W 编号，取送点未标。
