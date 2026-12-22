@@ -20,7 +20,8 @@ AISLE_MIN = 2            # 主通道柱位处至少 2 格（02 文档：主通�
 # 已确认的例外（devlog）：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，必须登记为互斥窄通道（narrowPassages）
 AISLE_ACCEPTED = {"HZ5-1F", "HZ5-2F"}
 # 复查意见：HZ1-2F、HZ4-2F 东端两条 3 格宽支路登记为互斥窄通道
-BRANCH_MUTEX_MAPS = {"HZ1-2F", "HZ4-2F"}
+# 12-22：HZ1-2F 北支路（封闭房间，无工位）取消登记，只剩南支路 1 条
+BRANCH_MUTEX_MAPS = {"HZ1-2F": 1, "HZ4-2F": 2}
 RAIL_BLOCK_DX = 1.19     # 天轨站图块 B1194 中心相对基点向东 1.19 m（图块范围 -1.19…3.58 m）
 # 已确认暂不标注的工位（devlog：HZ5-2F 西头 6 台，待现场确认）
 PENDING = {"HZ5-2F": {"W1", "W2", "W3", "W43", "W44", "W45"}}
@@ -72,8 +73,10 @@ def check(path, n):
         if lonely: problems.append(f"B 站点当障碍后够不着: {lonely}")
         cut = len(seen) - len(occ) - len(seen2)
         if cut > 0: problems.append(f"B 站点切断了 {cut} 个可走格")
-    flagged = [s["id"] for s in st if "note" in s]
+    flagged = [s["id"] for s in st if "note" in s and "建模假设" not in s["note"]]
+    assumed = [s["id"] for s in st if "note" in s and "建模假设" in s["note"]]
     if flagged: notes.append(f"另一端待确认 {len(flagged)}")
+    if assumed: notes.append(f"隔墙按远端上下料（建模假设）{len(assumed)}")
     # --- 补充检查 ---
     if m.get("cellSize") != CELL or m.get("inflate_m") != INFLATE:
         problems.append(f"cellSize/inflate 不是 {CELL}/{INFLATE}")
@@ -110,10 +113,10 @@ def check(path, n):
     for p_ in m.get("narrowPassages", []):
         if not (0 <= p_["x0"] <= p_["x1"] < W and 0 <= p_["y0"] <= p_["y1"] < H) or p_.get("policy") != "mutex":
             problems.append(f"窄通道 {p_.get('id')} 越界或 policy 不是 mutex")
-    if n in BRANCH_MUTEX_MAPS and len(m.get("narrowPassages", [])) != 2:
-        problems.append("东端两条支路没有登记为互斥窄通道")
+    if n in BRANCH_MUTEX_MAPS and len(m.get("narrowPassages", [])) != BRANCH_MUTEX_MAPS[n]:
+        problems.append(f"东端应登记 {BRANCH_MUTEX_MAPS[n]} 条互斥支路，实际 {len(m.get('narrowPassages', []))} 条")
     elif n in BRANCH_MUTEX_MAPS:
-        notes.append("东端 2 条支路已登记互斥窄通道")
+        notes.append(f"东端 {BRANCH_MUTEX_MAPS[n]} 条支路已登记互斥窄通道")
     # 接驳点与天轨提升机图块位置
     bases = [r["xy_m"] for r in m.get("references", []) if r.get("kind") == "提升机图块基点"]
     for h in (s for s in st if s["type"] == "handover"):

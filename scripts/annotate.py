@@ -87,7 +87,9 @@ NARROW_MIN = 4
 # 复查意见（12-17）：HZ1-2F、HZ4-2F 东端小房间把主通道分成两条 3 格宽支路，工位在支路正中行，也登记为互斥窄通道
 # (x0, x1, y0, y1, 名称)，从小房间墙体西端起到东墙
 BRANCH_MUTEX = {
-    'HZ1-2F': [(243, 254, 42, 44, '东端南支路'), (245, 254, 47, 49, '东端北支路')],
+    # 12-22 用户同意：HZ1-2F 北支路（N2，x 245–254、y 47–49）其实是封闭的东端北房间，W54、W55 改标到远端后没有工位，不再登记；
+    # 南支路保留（东端南房间西墙有 2.2 m 开口，W105 工位在其西口）
+    'HZ1-2F': [(243, 254, 42, 44, '东端南支路', '东端南支路（东端南房间，西墙有 2.2 m 开口）：W105 工位在支路西口，停车后两侧各剩 1 格，同一时刻只允许一台 AGV 进入；实际安全性需按 AGV 外形和现场净距复核')],
     'HZ4-2F': [(227, 238, 42, 44, '东端南支路'), (229, 238, 47, 49, '东端北支路')],
 }  # 两侧工位行之间可走格少于 4（即柱位处每侧不足 2 格）视为窄通道
 
@@ -120,7 +122,10 @@ def describe(name, st, flagged, special):
         body = f'已标 {n} 个工位（W 编号同机台，按作业面外偏 1 格的仿真假设）'
         body += '、接驳点' if name.endswith('2F') else ''
         body += '、升降机口、3 个停靠位。'
-        if flagged: body += f'{"、".join(flagged)} 标在机台另一端，上下料方向待现场确认。'
+        pend = [x for x in flagged if next((r.get('note') for r in st if r['id'] == x), None) != WALL_NOTE]
+        walls = [x for x in flagged if x not in pend]
+        if pend: body += f'{"、".join(pend)} 标在机台另一端，上下料方向待现场确认。'
+        if walls: body += f'{"、".join(walls)} 主通道端与机台之间隔墙，按远端上下料（建模假设）。'
         if special: body += f'{"、".join(x[0] for x in special)} 暂不标，待现场确认。'
     return base + body
 
@@ -219,9 +224,9 @@ def annotate(path, lift, handover, parking, out, seed=None, points=(), gdir=None
     if m['mapName'] in NARROW_MUTEX:
         m['narrowPassages'] = narrow_passages(B, st)
     if m['mapName'] in BRANCH_MUTEX:
-        m['narrowPassages'] = [dict(id=f'N{i}', x0=a, x1=b, y0=c, y1=d, policy='mutex',
-                                    note=f'{name}：工位在支路正中，两侧各剩 1 格，同一时刻只允许一台 AGV 进入；实际安全性需按 AGV 外形和现场净距复核')
-                               for i, (a, b, c, d, name) in enumerate(BRANCH_MUTEX[m['mapName']], 1)]
+        m['narrowPassages'] = [dict(id=f'N{i}', x0=e[0], x1=e[1], y0=e[2], y1=e[3], policy='mutex',
+                                    note=e[5] if len(e) > 5 else f'{e[4]}：工位在支路正中，两侧各剩 1 格，同一时刻只允许一台 AGV 进入；实际安全性需按 AGV 外形和现场净距复核')
+                               for i, e in enumerate(BRANCH_MUTEX[m['mapName']], 1)]
     m['description'] = describe(m['mapName'], st, flagged, special)
     if m.get('narrowPassages'):
         m['description'] += (f"主通道柱位处 {len(m['narrowPassages'])} 段窄通道（2 格，1 m），互斥通行。" if m['mapName'] in NARROW_MUTEX

@@ -3,7 +3,7 @@
  "mapName": "HZ1-2F",
  "baseMap": {
   "file": "HZ1-2F.json",
-  "sha256": "396d2a942833cefe049fb91d45d57c29419530af40cd59eea5db0bf14f279b5f",
+  "sha256": "a27a868e5a6365f9d14e13a961eacff00023267b01107aec47ff605af7ba819c",
   "width": 256,
   "height": 92,
   "cellSize": 0.5,
