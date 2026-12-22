@@ -18,6 +18,8 @@ def bfs(B, start):
                 seen.add((nx,ny)); q.append((nx,ny))
     return seen
 report = []
+# 12-22 用户让我们定：隔墙工位按远端上下料，作为建模假设
+WALL_NOTE = '建模假设：主通道端与机台之间隔墙，按远端上下料（依据原始几何墙线；现场若有门洞可改回主通道端）'
 
 # 隔墙检查（12-22 用户同意）：候选工位格到机台端的线段不能穿墙。
 # 有原始几何（dwg2grid --export-geometry 的输出，放在 --geometry-dir/<map>-geometry.json）时用墙线精确判断；
@@ -185,7 +187,7 @@ def annotate(path, lift, handover, parking, out, seed=None, points=(), gdir=None
             rec['note'] = '靠主通道一端被墙体挡住，暂标在另一端，上下料方向待现场确认'
             flagged.append(mm['id'])
         elif side == 'opposite_wall':
-            rec['note'] = '主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认'
+            rec['note'] = WALL_NOTE
             flagged.append(mm['id'])
         st.append(rec)
     for i,(name,p) in enumerate(points,1): st.append(dict(id=f'W{i}', x=p[0], y=p[1], type='workstation', name=name))
@@ -226,7 +228,7 @@ def annotate(path, lift, handover, parking, out, seed=None, points=(), gdir=None
                              else f"东端 {len(m['narrowPassages'])} 条支路为互斥窄通道。")
 
     far_end = [dict(id=r['id'], x=r['x'], y=r['y'],
-                    reason='隔墙' if r['note'].startswith('主通道一端与机台之间隔墙') else '主通道端无可达格')
+                    reason='隔墙（建模假设：按远端上下料）' if r['note'] == WALL_NOTE else '主通道端无可达格（待现场确认）')
                for r in st if r.get('note') and r['type'] == 'workstation']
     report.append(dict(map=m['mapName'], special=special, flagged=flagged, cut=cut, lonely=lonely, min_clear=min(widths) if widths else None,
                        wall_check=wall_mode, walled_off=walled_off, wall_suspect=wall_suspect, far_end=far_end))
