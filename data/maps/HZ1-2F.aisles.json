@@ -3,7 +3,7 @@
  "mapName": "HZ1-2F",
  "baseMap": {
   "file": "HZ1-2F.json",
-  "sha256": "61eeba5055e813c5c87ed5a2d5db55ee2006388b92a18eb1e5bce51ac78a63d7",
+  "sha256": "17efb7f33d7373de6db1b30402b49216bbd0705f0fb698f962f3720d2ce9b79d",
   "width": 256,
   "height": 92,
   "cellSize": 0.5,
@@ -26,7 +26,7 @@
  },
  "geometry": {
   "kind": "dwg2grid-features",
-  "file": "HZ1-2F-raw-geometry.json",
+  "file": "HZ1-2F-geometry.json",
   "used": 236,
   "note": "只含 dwg2grid 已映射的图层，未展开嵌套图块"
  },
@@ -17265,8 +17265,8 @@
   "W54": {
    "station": {
     "x": 247,
-    "y": 48,
-    "note": null
+    "y": 90,
+    "note": "主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认"
    },
    "aisles": [
     {
@@ -17284,8 +17284,8 @@
   "W55": {
    "station": {
     "x": 252,
-    "y": 48,
-    "note": null
+    "y": 90,
+    "note": "主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认"
    },
    "aisles": [
     {
@@ -18245,8 +18245,8 @@
   "W106": {
    "station": {
     "x": 247,
-    "y": 43,
-    "note": null
+    "y": 1,
+    "note": "主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认"
    },
    "aisles": [
     {
@@ -18264,8 +18264,8 @@
   "W107": {
    "station": {
     "x": 252,
-    "y": 43,
-    "note": null
+    "y": 1,
+    "note": "主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认"
    },
    "aisles": [
     {

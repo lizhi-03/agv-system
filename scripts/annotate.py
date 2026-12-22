@@ -1,6 +1,8 @@
 """给 dwg2grid 生成的 10 张楼层地图标注工位/接驳点/升降机口/停靠位（规则和例外见 docs/devlog.md）。
 
-用法：python scripts/annotate.py <输入目录> <输出目录>，例如 python scripts/annotate.py data/maps data/maps
+用法：python scripts/annotate.py <输入目录> <输出目录> [--geometry-dir DIR]，例如 python scripts/annotate.py data/maps data/maps
+有 DIR/<map>-geometry.json（dwg2grid --export-geometry 输出）时，隔墙检查用原始墙线，隔墙的工位改标到机台远端；
+没有时用栅格判断，只在 annotate-report 的 wall_suspect 里列出，不移动工位。
 只用 JSON 里的 blocked、machines、references 重新计算 stations 和 description，可重复运行。
 """
 import json, sys, math
@@ -16,6 +18,66 @@ def bfs(B, start):
                 seen.add((nx,ny)); q.append((nx,ny))
     return seen
 report = []
+
+# 隔墙检查（12-22 用户同意）：候选工位格到机台端的线段不能穿墙。
+# 有原始几何（dwg2grid --export-geometry 的输出，放在 --geometry-dir/<map>-geometry.json）时用墙线精确判断；
+# 没有时退回栅格判断：线段经过的封锁格里，若有不是机台/楼层外框/升降机候选外框膨胀造成的，记为疑似隔墙（只报告，不移动工位）。
+def load_geometry(gdir, name):
+    import os
+    if not gdir:
+        return None
+    f = os.path.join(gdir, f'{name}-geometry.json')
+    if not os.path.exists(f):
+        return None
+    feats = json.load(open(f, encoding='utf8'))
+    segs = []  # 墙/窗/楼梯/柱线段 和 柱/设备/升降机外框（四条边），不含机台
+    for kind, v in feats:
+        if kind == 'line':
+            segs += [(tuple(a), tuple(b)) for a, b in zip(v, v[1:])]
+        elif kind in ('column', 'equipment', 'lift'):
+            x0, y0, x1, y1 = v
+            pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+            segs += list(zip(pts, pts[1:]))
+    return segs
+
+def _cross(p, q, a, b):
+    """线段 pq 与线段 ab 是否相交（含端点接触）。"""
+    def orient(u, v, w):
+        d = (v[0]-u[0])*(w[1]-u[1]) - (v[1]-u[1])*(w[0]-u[0])
+        return 0 if abs(d) < 1e-12 else (1 if d > 0 else -1)
+    def on(u, v, w):
+        return min(u[0], v[0]) - 1e-9 <= w[0] <= max(u[0], v[0]) + 1e-9 and min(u[1], v[1]) - 1e-9 <= w[1] <= max(u[1], v[1]) + 1e-9
+    o1, o2, o3, o4 = orient(p, q, a), orient(p, q, b), orient(a, b, p), orient(a, b, q)
+    if o1 != o2 and o3 != o4: return True
+    return (o1 == 0 and on(p, q, a)) or (o2 == 0 and on(p, q, b)) or (o3 == 0 and on(a, b, p)) or (o4 == 0 and on(a, b, q))
+
+def _dist_box(px, py, b):
+    x0, y0, x1, y1 = b
+    dx = max(x0 - px, 0, px - x1); dy = max(y0 - py, 0, py - y1)
+    return math.hypot(dx, dy)
+
+def walled(m, segs, sx, sy, ex, ey):
+    """站点格心 (sx, sy) 到机台端点 (ex, ey) 的线段是否穿墙。返回 None 表示没有，否则返回说明。"""
+    if segs is not None:
+        for a, b in segs:
+            if _cross((sx, sy), (ex, ey), a, b):
+                return f'穿过原始几何线段 {a}-{b}'
+        return None
+    c = m['cellSize']; inf = m.get('inflate_m', 0.4); B = m['blocked']
+    W, H = m['width'], m['height']
+    known = [mm['bounds_m'] for mm in m['machines']] + [r['bounds_m'] for r in m.get('references', []) if 'bounds_m' in r]
+    n = max(1, int(math.ceil(math.hypot(ex - sx, ey - sy) / (c / 4))))
+    for k in range(n + 1):
+        x = sx + (ex - sx) * k / n; y = sy + (ey - sy) * k / n
+        i, j = int(x // c), int(y // c)
+        if not (0 <= i < W and 0 <= j < H) or not B[j][i]:
+            continue
+        px, py = (i + 0.5) * c, (j + 0.5) * c
+        near_known = any(_dist_box(px, py, b) <= inf + 1e-4 for b in known)
+        near_edge = min(px, py, W * c - px, H * c - py) <= inf + 1e-4
+        if not (near_known or near_edge):
+            return f'经过非机台封锁格 ({i},{j})（栅格判断）'
+    return None
 
 # 用户 12-17 确认：HZ5 两层主通道柱位处只剩 2 格（1 m），保留真实结构，仿真中设为窄通道、互斥通行（同一时刻只允许一台 AGV 占用，禁止会车）
 NARROW_MUTEX = {'HZ5-1F', 'HZ5-2F'}
@@ -60,8 +122,12 @@ def describe(name, st, flagged, special):
         if special: body += f'{"、".join(x[0] for x in special)} 暂不标，待现场确认。'
     return base + body
 
-def annotate(path, lift, handover, parking, out, seed=None, points=()):
+def annotate(path, lift, handover, parking, out, seed=None, points=(), gdir=None):
     m = json.load(open(path, encoding='utf8')); B = m['blocked']; c = m['cellSize']
+    segs = load_geometry(gdir, m['mapName'])
+    wall_mode = '原始几何' if segs is not None else '栅格'
+    walled_off = []  # (机台, 被弃用的主通道端候选格, 原因)：有原始几何、确认隔墙，已改标到远端
+    wall_suspect = []  # 没有原始几何、栅格判断疑似隔墙，未移动
     reach = bfs(B, lift or seed)
     ys = [mm['center_m'][1] for mm in m['machines']] or [0]; mid = (max(ys)+min(ys))/2
     st, problems, flagged, special = [], [], [], []
@@ -80,18 +146,36 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
                 if (x, y) in reach:
                     # 仿真假设（12-17 用户确认）：沿作业面外法线再偏移 OFFSET 格（0.5 m），给交接留余量
                     ox, oy = x + dx * OFFSET, y + dy * OFFSET
-                    if (ox, oy) in reach: return ox, oy
+                    if (ox, oy) in reach:
+                        # 隔墙检查：工位格心垂直走到机台端，不能穿墙
+                        sx, sy = (ox + 0.5) * c, (oy + 0.5) * c
+                        if dx: ex, ey = (x0 if dx < 0 else x1), sy
+                        else: ex, ey = sx, (y0 if dy < 0 else y1)
+                        why = walled(m, segs, sx, sy, ex, ey)
+                        if why and segs is not None:
+                            return ('wall', (ox, oy), why)
+                        if why:
+                            # 没有原始几何时，栅格判断会误报（墙在线段旁 0.4 m 内也会封格，例如 HZ1-2F 的 W105），
+                            # 只记为疑似，不移动工位；该层导出原始几何后再定
+                            wall_suspect.append((mm['id'], [ox, oy], why))
+                        return ox, oy
                     # 偏移格越界或是障碍：说明紧贴格就在单格宽的边缘通道里，标上会堵死通道，单独处理（不标，记 devlog）
                     special.append((mm['id'], (x, y), (ox, oy)))
                     return 'skip'
                 x += dx; y += dy
             return None
         hit = probe(x, y, dx, dy); side = 'main'
+        if isinstance(hit, tuple) and hit and hit[0] == 'wall':
+            # 主通道端的候选格和机台之间隔墙：弃用主通道端，退到机台远端（12-22 用户同意）
+            walled_off.append((mm['id'], list(hit[1]), hit[2]))
+            hit = None; side = 'wall'
         if hit is None:
-            # 靠主通道一端被挡（如二楼西头小房间），改用另一端，标记待现场确认
+            # 靠主通道一端被挡（如二楼西头小房间），或隔墙，改用另一端，标记待现场确认
             if dx: hit = probe(int(x0/c) - 1, y, -1, 0)
             else: hit = probe(cx, int(y1/c) if dy < 0 else int(y0/c), 0, -dy)
-            side = 'opposite'
+            side = 'opposite' if side == 'main' else 'opposite_wall'
+            if isinstance(hit, tuple) and hit and hit[0] == 'wall':
+                problems.append(mm['id']); continue  # 两端都隔墙：不标，列进 problems
         if hit == 'skip':
             continue
         if hit is None:
@@ -99,6 +183,9 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
         rec = dict(id=mm['id'], x=hit[0], y=hit[1], type='workstation')
         if side == 'opposite':
             rec['note'] = '靠主通道一端被墙体挡住，暂标在另一端，上下料方向待现场确认'
+            flagged.append(mm['id'])
+        elif side == 'opposite_wall':
+            rec['note'] = '主通道一端与机台之间隔墙，远端标注，上下料方向待现场确认'
             flagged.append(mm['id'])
         st.append(rec)
     for i,(name,p) in enumerate(points,1): st.append(dict(id=f'W{i}', x=p[0], y=p[1], type='workstation', name=name))
@@ -138,7 +225,11 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
         m['description'] += (f"主通道柱位处 {len(m['narrowPassages'])} 段窄通道（2 格，1 m），互斥通行。" if m['mapName'] in NARROW_MUTEX
                              else f"东端 {len(m['narrowPassages'])} 条支路为互斥窄通道。")
 
-    report.append(dict(map=m['mapName'], special=special, flagged=flagged, cut=cut, lonely=lonely, min_clear=min(widths) if widths else None))
+    far_end = [dict(id=r['id'], x=r['x'], y=r['y'],
+                    reason='隔墙' if r['note'].startswith('主通道一端与机台之间隔墙') else '主通道端无可达格')
+               for r in st if r.get('note') and r['type'] == 'workstation']
+    report.append(dict(map=m['mapName'], special=special, flagged=flagged, cut=cut, lonely=lonely, min_clear=min(widths) if widths else None,
+                       wall_check=wall_mode, walled_off=walled_off, wall_suspect=wall_suspect, far_end=far_end))
     json.dump(m, open(out, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
     print(path, len(st), 'W', sum(s['type']=='workstation' for s in st), '改用另一端:', flagged, '走不到:', problems)
     return problems
@@ -146,6 +237,8 @@ def annotate(path, lift, handover, parking, out, seed=None, points=()):
 if __name__ == '__main__':
     import sys
     src, dst = sys.argv[1], sys.argv[2]
+    # 可选：--geometry-dir DIR，DIR 下放 <map>-geometry.json（dwg2grid --export-geometry 的输出，原始图纸不入库）
+    gdir = sys.argv[sys.argv.index('--geometry-dir') + 1] if '--geometry-dir' in sys.argv else None
     P1, P2 = [(17,8),(17,16),(17,24)], [(2,4),(2,10),(2,16)]
     Q1 = [(17,6),(17,12),(17,18)]
     Q5 = [(190,6),(190,12),(190,18)]  # HZ5：升降机口南侧、贴东墙
@@ -163,5 +256,5 @@ if __name__ == '__main__':
       'HZ5-2F': dict(lift=(189,24), handover=(36,16), parking=Q5),
     }
     for n, kw in jobs.items():
-        annotate(f'{src}/{n}.json', out=f'{dst}/{n}.json', **kw)
+        annotate(f'{src}/{n}.json', out=f'{dst}/{n}.json', gdir=gdir, **kw)
     json.dump(report, open(f'{dst}/annotate-report.json', 'w', encoding='utf8'), ensure_ascii=False, indent=1)
