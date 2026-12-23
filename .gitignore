@@ -2,6 +2,7 @@
 /agv-model/target/
 /agv-service/service-agv/target/
 /gateway/target/
+/agv-sim-core/target/
 
 # 本地运行日志与接口验证产物
 /logs/

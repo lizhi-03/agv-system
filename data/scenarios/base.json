@@ -1,0 +1,39 @@
+{
+  "name": "base",
+  "seed": 20261119,
+  "horizon": 28800,
+  "warmup": 3600,
+  "dt": 0.5,
+  "replanPeriod": 10,
+  "rail": {
+    "_note": "周长与站位已按原始 CAD 核实（2026-12-15）；s = (448 − 距南直线起点里程) mod 448，按途经顺序 5—3—2—1—4；巡行方向待现场确认，若为里程递增方向则 s 取里程、站序反过来。speed、followDist、dwell 仍为占位",
+    "length": 448.0, "speed": 1.0, "followDist": 3.0, "cars": 6,
+    "stations": [
+      {"id": "S-HZ5", "workshop": "HZ5", "s": 232.833},
+      {"id": "S-HZ3", "workshop": "HZ3", "s": 290.266},
+      {"id": "S-HZ2", "workshop": "HZ2", "s": 321.038, "depot": ["BAOFU_LIAO", "KONG_GUAN"]},
+      {"id": "S-HZ1", "workshop": "HZ1", "s": 409.238, "depot": ["BAOFU_SHA", "KONG_ZAIJU"]},
+      {"id": "S-HZ4", "workshop": "HZ4", "s": 443.002}
+    ],
+    "dwell": {"dist": "lognormal", "mu": 3.4, "sigma": 0.2}
+  },
+  "lifts": {"transferTime": {"dist": "lognormal", "mu": 4.1, "sigma": 0.15}, "capacity": 1},
+  "buffers": {"_note": "每车间 3 个；容量为占位，待现场确认", "capacity": 2, "perWorkshop": ["1F-L", "2F-L", "2F-H"]},
+  "floors": {
+    "maps": ["HZ1-1F", "HZ1-2F", "HZ2-1F", "HZ2-2F", "HZ3-1F", "HZ3-2F", "HZ4-1F", "HZ4-2F", "HZ5-1F", "HZ5-2F"],
+    "agvPerFloor": 3, "agvSpeedCellsPerSec": 1.0,
+    "loadUnload": {"dist": "lognormal", "mu": 3.0, "sigma": 0.25}
+  },
+  "workload": {
+    "_note": "全部为占位。doffTime 是开发文档 2.7 提到、1.4 没有给值的落纱时长，暂取与 unloadTime 相同",
+    "mode": "random",
+    "replayFile": null,
+    "changeoverRatePerHour": 4.0,
+    "announceLead": 1800,
+    "stopPredictionError": {"dist": "normal", "mu": 0, "sigma": 180},
+    "unloadTime": 300,
+    "doffTime": 300,
+    "changeoverBaseTime": 600
+  },
+  "disturbance": {"railCarMtbf": 0, "agvMtbf": 0, "liftMtbf": 0, "insertRatePerHour": 0}
+}
