@@ -9,6 +9,8 @@ public class Agv {
     private TimedPath path;
     private Transport mission;
     private Carrier load;
+    private double loadedAt = Double.NaN;
+    private double unloadedAt = Double.NaN;
 
     public Agv(String id, int parkingCell) {
         this.id = id;
@@ -34,6 +36,16 @@ public class Agv {
     public Transport mission() { return mission; }
 
     public void setMission(Transport mission) { this.mission = mission; }
+
+    /** 取货停留应结束的时刻；已取完或没有任务为 NaN。 */
+    public double loadedAt() { return loadedAt; }
+
+    public void setLoadedAt(double t) { loadedAt = t; }
+
+    /** 送货停留应结束的时刻；没有任务为 NaN。 */
+    public double unloadedAt() { return unloadedAt; }
+
+    public void setUnloadedAt(double t) { unloadedAt = t; }
 
     public Carrier load() { return load; }
 

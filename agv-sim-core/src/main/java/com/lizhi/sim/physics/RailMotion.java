@@ -63,7 +63,7 @@ public class RailMotion {
         }
         for (int i = 0; i < n; i++) {
             RailCar car = ring.get(i);
-            if (car.state() == RailCar.State.DWELLING) {
+            if (car.broken() || car.state() == RailCar.State.DWELLING) {
                 continue;
             }
             RailStop stop = car.chain().peekFirst();
@@ -77,7 +77,8 @@ public class RailMotion {
                 car.setState(RailCar.State.DWELLING);
                 double arrival = now + toStop / speed;
                 // 停靠比本步剩余时间还短时，事件不早于步末，避免时钟倒退
-                events.dwellDone(Math.max(arrival + dwell(stop), now + dt), car);
+                car.setDoneAt(Math.max(arrival + dwell(stop), now + dt));
+                events.dwellDone(car.doneAt(), car);
             } else {
                 car.setS(wrap(s0[i] + move));
                 car.setState(room < cand - EPS ? RailCar.State.BLOCKED : RailCar.State.MOVING);
@@ -88,6 +89,10 @@ public class RailMotion {
 
     /** 处理 DwellDone：装货或卸货，成功后下一步起步；缓冲满（或货还没到）就停在站上等。 */
     public void onDwellDone(RailCar car, double now) {
+        if (car.broken() || !(now >= car.doneAt())) {
+            return; // 故障期间，或故障前排的旧事件；维修后会按推迟的时刻重排
+        }
+        car.setDoneAt(Double.NaN);
         RailStop stop = car.chain().peekFirst();
         if (car.state() != RailCar.State.DWELLING || stop == null) {
             throw new IllegalStateException("小车 " + car.id() + " 没有在停靠，却收到 DwellDone");
@@ -111,6 +116,19 @@ public class RailMotion {
                     loaded(car, stop);
                 }
             }
+        }
+    }
+
+    /** 故障：停在原地，停靠计时暂停，后车排队。 */
+    public void breakDown(RailCar car) {
+        car.setBroken(true);
+    }
+
+    public void repair(RailCar car, double outage) {
+        car.setBroken(false);
+        if (!Double.isNaN(car.doneAt())) {
+            car.setDoneAt(car.doneAt() + outage);
+            events.dwellDone(car.doneAt(), car);
         }
     }
 

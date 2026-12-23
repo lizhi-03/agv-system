@@ -23,6 +23,17 @@ public record TimedPath(String agvId, int[] cells, int[] times) {
 
     public int end() { return times[times.length - 1]; }
 
+    /** tick 之后的动作整体推迟 delay，期间停在 tick 时刻所在的格子。 */
+    public TimedPath delayedAfter(int tick, int delay) {
+        int[] shifted = times.clone();
+        for (int i = 0; i < shifted.length; i++) {
+            if (shifted[i] > tick) {
+                shifted[i] += delay;
+            }
+        }
+        return new TimedPath(agvId, cells, shifted);
+    }
+
     public int cellAt(int tick) {
         int i = Arrays.binarySearch(times, tick);
         if (i < 0) {

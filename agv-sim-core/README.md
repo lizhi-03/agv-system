@@ -18,6 +18,10 @@ Windows 上 classpath 的分隔符用 `;`。最后一个参数是随机种子，
 | `workload` | 随机换批、CSV 回放、生成 14 次搬运 |
 | `engine` | 事件队列、`Simulator` |
 | `alg` | 基线：`FcfsDispatcher`、`PrioritizedPlanner` |
+| `disturbance` | 故障、插单、预测更新的随机注入；单次注入用 `Simulator.inject…` |
+| `bound` | 换批能力上界、AGV 层近似、单次换批完成时间下界 |
 | `metrics` | 停机、利用率、空驶率、碰撞次数 |
 
-还没有的：扰动注入（`disturbance` 各项非 0 时直接报错）、`bound` 包、升降机预约表、`agv-experiment` 批量实验。
+`disturbance` 各项默认为 0。开启故障要同时给平均维修时长，例如 `"agvMtbf": 7200, "agvMttr": 300`；开启插单要给 `insertLead`；`predictionUpdateInterval` 为预测更新间隔。单位都是秒。
+
+还没有的：升降机预约表、`agv-experiment` 批量实验。

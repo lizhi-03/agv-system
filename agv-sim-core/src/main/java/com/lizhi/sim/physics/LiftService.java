@@ -34,11 +34,30 @@ public class LiftService {
 
     /** 处理 LiftTransferDone。 */
     public void onTransferDone(Lift lift, double now) {
+        if (lift.broken() || !(now >= lift.doneAt())) {
+            return; // 故障期间，或故障前排的旧事件；维修后会按推迟的时刻重排
+        }
+        lift.setDoneAt(Double.NaN);
         for (LiftRequest r : List.copyOf(lift.inTransit())) {
             if (buffers.tryPut(r.to(), r.carrier(), (b, c, t) -> placed(lift, c, t), now)) {
                 placed(lift, r.carrier(), now);
             }
         }
+    }
+
+    /** 故障：正在进行的转运暂停，不接新请求。 */
+    public void breakDown(Lift lift) {
+        lift.setBroken(true);
+    }
+
+    /** 修好：剩下的转运接着做，整体推迟 outage。 */
+    public void repair(Lift lift, double outage, double now) {
+        lift.setBroken(false);
+        if (!Double.isNaN(lift.doneAt())) {
+            lift.setDoneAt(lift.doneAt() + outage);
+            events.liftTransferDone(lift.doneAt(), lift);
+        }
+        startIfIdle(lift, now);
     }
 
     private void placed(Lift lift, Carrier carrier, double now) {
@@ -47,7 +66,7 @@ public class LiftService {
     }
 
     private void startIfIdle(Lift lift, double now) {
-        if (!lift.inTransit().isEmpty() || lift.queue().isEmpty()) {
+        if (lift.broken() || !lift.inTransit().isEmpty() || lift.queue().isEmpty()) {
             return;
         }
         HandoverBuffer from = lift.queue().peekFirst().from();
@@ -64,6 +83,7 @@ public class LiftService {
                 throw new IllegalStateException("载具车 " + r.carrier().id() + " 已不在 " + r.from().id());
             }
         }
-        events.liftTransferDone(now + lift.transferTime().sampleDuration(random), lift);
+        lift.setDoneAt(now + lift.transferTime().sampleDuration(random));
+        events.liftTransferDone(lift.doneAt(), lift);
     }
 }

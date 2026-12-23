@@ -28,7 +28,19 @@ public class Lift {
         this.capacity = capacity;
     }
 
+    private boolean broken;
+    private double doneAt = Double.NaN;
+
     public String id() { return id; }
+
+    public boolean broken() { return broken; }
+
+    public void setBroken(boolean broken) { this.broken = broken; }
+
+    /** 本趟转运应结束的时刻，故障会推迟它；没有在转运为 NaN。 */
+    public double doneAt() { return doneAt; }
+
+    public void setDoneAt(double t) { doneAt = t; }
 
     public String workshop() { return workshop; }
 

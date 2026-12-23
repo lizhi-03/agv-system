@@ -29,12 +29,17 @@ public final class TestData {
         return Scenario.load(BASE);
     }
 
+    public static Scenario disturbed(Scenario s, Scenario.Disturbance d) {
+        return new Scenario(s.name(), s.seed(), s.horizon(), s.warmup(), s.dt(), s.replanPeriod(), s.rail(),
+                s.lifts(), s.buffers(), s.floors(), s.workload(), d);
+    }
+
     public static Scenario with(Scenario s, double horizon, double ratePerHour, String replayFile) {
         Scenario.Workload w = s.workload();
         return new Scenario(s.name(), s.seed(), horizon, s.warmup(), s.dt(), s.replanPeriod(), s.rail(), s.lifts(),
                 s.buffers(), s.floors(),
                 new Scenario.Workload(replayFile == null ? "random" : "replay", replayFile, ratePerHour,
-                        w.announceLead(), w.stopPredictionError(), w.unloadTime(), w.doffTime(),
+                        w.announceLead(), w.stopPredictionError(), w.doffTime(),
                         w.changeoverBaseTime()), s.disturbance());
     }
 }

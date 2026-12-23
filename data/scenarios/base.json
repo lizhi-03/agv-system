@@ -25,14 +25,13 @@
     "loadUnload": {"dist": "lognormal", "mu": 3.0, "sigma": 0.25}
   },
   "workload": {
-    "_note": "全部为占位。doffTime 是开发文档 2.7 提到、1.4 没有给值的落纱时长，暂取与 unloadTime 相同",
     "mode": "random",
     "replayFile": null,
     "changeoverRatePerHour": 4.0,
     "announceLead": 1800,
     "stopPredictionError": {"dist": "normal", "mu": 0, "sigma": 180},
-    "unloadTime": 300,
     "doffTime": 300,
+    "_doffNote": "原名 unloadTime。300 s 为占位，待现场或 MES 换批记录确认",
     "changeoverBaseTime": 600
   },
   "disturbance": {"railCarMtbf": 0, "agvMtbf": 0, "liftMtbf": 0, "insertRatePerHour": 0}

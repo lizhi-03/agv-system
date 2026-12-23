@@ -1,7 +1,6 @@
 package com.lizhi.sim.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -36,17 +35,41 @@ public record Scenario(String name, long seed, double horizon, double warmup, do
     public record Floors(List<String> maps, int agvPerFloor, double agvSpeedCellsPerSec, Distribution loadUnload) {
     }
 
-    @JsonIgnoreProperties("_note")
+    /** doffTime 为落纱时长，从停机时刻起算。 */
+    @JsonIgnoreProperties({"_note", "_doffNote"})
     public record Workload(String mode, String replayFile, double changeoverRatePerHour, double announceLead,
-                           Distribution stopPredictionError, double unloadTime, double doffTime,
+                           Distribution stopPredictionError, double doffTime,
                            double changeoverBaseTime) {
     }
 
+    /**
+     * 扰动。各项为 0 表示关闭。开启某类故障必须同时给平均维修时长 Mttr，开启插单必须给提前量 insertLead，
+     * 没有默认值。
+     *
+     * @param insertLead               插单从预告到预计停机的时间（s）
+     * @param predictionUpdateInterval 预计停机时刻的滚动更新间隔（s）
+     */
     @JsonIgnoreProperties("_note")
-    public record Disturbance(double railCarMtbf, double agvMtbf, double liftMtbf,
-                              @JsonProperty("insertRatePerHour") double insertRatePerHour) {
-        boolean isOff() {
-            return railCarMtbf == 0 && agvMtbf == 0 && liftMtbf == 0 && insertRatePerHour == 0;
+    public record Disturbance(double railCarMtbf, double railCarMttr, double agvMtbf, double agvMttr,
+                              double liftMtbf, double liftMttr, double insertRatePerHour, double insertLead,
+                              double predictionUpdateInterval) {
+
+        public static final Disturbance OFF = new Disturbance(0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        public Disturbance {
+            requirePair(railCarMtbf, railCarMttr, "railCarMtbf", "railCarMttr");
+            requirePair(agvMtbf, agvMttr, "agvMtbf", "agvMttr");
+            requirePair(liftMtbf, liftMttr, "liftMtbf", "liftMttr");
+            requirePair(insertRatePerHour, insertLead, "insertRatePerHour", "insertLead");
+            if (predictionUpdateInterval < 0) {
+                throw new IllegalArgumentException("predictionUpdateInterval 不能为负");
+            }
+        }
+
+        private static void requirePair(double on, double needed, String onName, String neededName) {
+            if (on < 0 || (on > 0 && needed <= 0)) {
+                throw new IllegalArgumentException(onName + " 大于 0 时必须同时给出 " + neededName);
+            }
         }
     }
 
@@ -54,9 +77,7 @@ public record Scenario(String name, long seed, double horizon, double warmup, do
         if (dt <= 0 || horizon <= 0) {
             throw new IllegalArgumentException("dt、horizon 必须为正");
         }
-        if (disturbance != null && !disturbance.isOff()) {
-            throw new IllegalArgumentException("扰动注入还没有实现，disturbance 各项须为 0");
-        }
+        disturbance = disturbance == null ? Disturbance.OFF : disturbance;
     }
 
     public static Scenario load(Path file) throws IOException {

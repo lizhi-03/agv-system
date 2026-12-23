@@ -48,16 +48,27 @@ class ChangeoverJobTest {
     void downtimeDefinition() throws IOException {
         ChangeoverJob job = newJob();
         deliver(job, Material.KONG_ZAIJU, 1500);
-        assertFalse(job.tryStartDoffing(), "还没停机不能落纱");
         job.markStopped();
-        assertTrue(job.tryStartDoffing());
-        assertFalse(job.tryStartDoffing());
+        assertFalse(job.tryReleaseYarn(), "还没落纱完");
+        assertFalse(job.tryReady(2100), "还没落纱完");
         job.markDoffed();
-        job.markUnloaded();
+        assertTrue(job.tryReleaseYarn());
+        assertFalse(job.tryReleaseYarn());
         assertFalse(job.tryReady(2300), "包覆料没到");
         deliver(job, Material.BAOFU_LIAO, 2500);
         assertTrue(job.tryReady(2500));
         assertEquals(500, job.downtime());
+    }
+
+    @Test
+    @DisplayName("按时到位：7 车都在停机时刻或之前送到，正好在停机时刻也算，回收类和 doffTime 不影响")
+    void onTimeBoundary() throws IOException {
+        ChangeoverJob job = newJob();
+        deliver(job, Material.KONG_ZAIJU, 1500);
+        assertFalse(job.deliveredOnTime(), "包覆料没到");
+        deliver(job, Material.BAOFU_LIAO, 2000);
+        assertTrue(job.deliveredOnTime());
+        job.transports(Material.BAOFU_LIAO).get(2).setDelivered(2000.5);
         assertFalse(job.deliveredOnTime());
     }
 
@@ -71,7 +82,7 @@ class ChangeoverJobTest {
         ChangeoverJob job = sim.world().jobs().get(0);
         assertTrue(job.transports().stream().allMatch(Transport::isDelivered));
         assertTrue(job.deliveredOnTime());
-        // 物料提前到位时，停机等待只剩卸空管和落纱（各 300 s，并行）
+        // 物料提前到位时，停机等待只剩落纱 300 s
         assertEquals(300, job.downtime(), 1e-9);
         for (Transport t : job.transports(Material.KONG_GUAN)) {
             assertEquals(7500, t.release(), 1e-9);
@@ -84,8 +95,8 @@ class ChangeoverJobTest {
     }
 
     @Test
-    @DisplayName("空载具车晚到时，落纱从到位时刻开始算")
-    void doffingWaitsForEmptyCarriers(@TempDir Path dir) throws IOException {
+    @DisplayName("物料晚到时，落纱仍从停机起算；包覆纱等空载具车到齐才运走")
+    void lateDelivery(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("late.csv"), ReplayWorkload.HEADER + "\nHZ3-1F-M05,0,0,0\n");
         Simulator sim = new Simulator(TestData.with(TestData.base(), 28800, 0, "late.csv"), TestData.maps(),
                 new FcfsDispatcher(), dir);
@@ -95,8 +106,11 @@ class ChangeoverJobTest {
                 .orElseThrow();
         double materials = job.transports(Material.BAOFU_LIAO).stream().mapToDouble(Transport::delivered).max()
                 .orElseThrow();
-        assertEquals(Math.max(carriers + 300, materials), job.downtime(), 1e-9);
-        assertEquals(carriers + 300, job.transports(Material.BAOFU_SHA).get(0).release(), 1e-9);
+        assertTrue(carriers > 300 && materials > 300);
+        assertEquals(Math.max(carriers, materials), job.downtime(), 1e-9);
+        assertEquals(300, job.transports(Material.KONG_GUAN).get(0).release(), 1e-9);
+        assertEquals(carriers, job.transports(Material.BAOFU_SHA).get(0).release(), 1e-9);
+        assertFalse(job.deliveredOnTime());
     }
 
     @Test

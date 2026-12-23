@@ -5,6 +5,7 @@ import com.lizhi.sim.alg.PrioritizedPlanner;
 import com.lizhi.sim.config.Scenario;
 import com.lizhi.sim.engine.EventQueue.Event;
 import com.lizhi.sim.engine.EventQueue.Type;
+import com.lizhi.sim.disturbance.DisturbanceInjector;
 import com.lizhi.sim.metrics.MetricsCollector;
 import com.lizhi.sim.metrics.RunResult;
 import com.lizhi.sim.model.Agv;
@@ -68,6 +69,8 @@ public class Simulator {
     /** 在途载具车 → 搬运。只按键查。 */
     private final Map<String, Transport> transports = new HashMap<>();
     private final Map<String, Map<String, Integer>> lastCells = new HashMap<>();
+    /** 地图编号 → 整层 AGV 停到哪个时刻（格时间）。 */
+    private final Map<String, Integer> frozenUntil = new HashMap<>();
     private final List<String> eventLog = new ArrayList<>();
 
     private double now;
@@ -86,6 +89,7 @@ public class Simulator {
         SplittableRandom railRandom = root.split();
         SplittableRandom liftRandom = root.split();
         this.agvRandom = root.split();
+        SplittableRandom disturbanceRandom = root.split();
 
         PhysicsEvents physicsEvents = new PhysicsEvents() {
             @Override
@@ -127,10 +131,9 @@ public class Simulator {
             default -> throw new IllegalArgumentException("workload.mode 只支持 random、replay");
         };
         for (int i = 0; i < plans.size(); i++) {
-            ChangeoverPlan p = plans.get(i);
-            String jobId = "J" + (i + 1);
-            events.add(p.announceTime(), Type.JobAnnounced, jobId, () -> announce(jobId, p));
+            injectJob("J" + (i + 1), plans.get(i));
         }
+        DisturbanceInjector.inject(this, plans, disturbanceRandom);
     }
 
     public RunResult run() {
@@ -190,6 +193,9 @@ public class Simulator {
     public boolean startAgv(Agv agv, Transport t) {
         Segment seg = t.segment();
         double speed = scenario.floors().agvSpeedCellsPerSec();
+        if (Math.ceil(now * speed - 1e-9) < frozenUntil.getOrDefault(seg.from().mapId(), 0)) {
+            return false;
+        }
         // 装卸时长在规划时抽样并当作已知；执行中的偏差由第 6 章的 AdgExecutor 处理
         int load = ticks(speed);
         int unload = ticks(speed);
@@ -204,9 +210,30 @@ public class Simulator {
         }
         agv.setPath(plan.path());
         agv.setMission(t);
-        events.add(plan.loaded() / speed, Type.DwellDone, agv.id(), () -> agvLoaded(agv, t));
-        events.add(plan.unloaded() / speed, Type.DwellDone, agv.id(), () -> agvUnloaded(agv, t));
+        agv.setLoadedAt(plan.loaded() / speed);
+        agv.setUnloadedAt(plan.unloaded() / speed);
+        scheduleLoaded(agv);
+        scheduleUnloaded(agv);
         return true;
+    }
+
+    /** 故障顺延后旧事件仍在队列里，触发时刻早于应结束时刻，直接忽略。 */
+    private void scheduleLoaded(Agv agv) {
+        events.add(agv.loadedAt(), Type.DwellDone, agv.id(), () -> {
+            if (now >= agv.loadedAt()) {
+                agv.setLoadedAt(Double.NaN);
+                agvLoaded(agv, agv.mission());
+            }
+        });
+    }
+
+    private void scheduleUnloaded(Agv agv) {
+        events.add(agv.unloadedAt(), Type.DwellDone, agv.id(), () -> {
+            if (now >= agv.unloadedAt()) {
+                agv.setUnloadedAt(Double.NaN);
+                agvUnloaded(agv, agv.mission());
+            }
+        });
     }
 
     /** 预留目标层格子后向升降机发请求；没有格子返回 false。 */
@@ -226,7 +253,81 @@ public class Simulator {
                 world.track().stationOf(t.segment().to().workshop()));
     }
 
+    // ---- 扰动 ----
+
+    /** 加一次换批，计划里的预告时刻不能早于现在。 */
+    public void injectJob(String jobId, ChangeoverPlan plan) {
+        events.add(plan.announceTime(), Type.JobAnnounced, jobId, () -> announce(jobId, plan));
+    }
+
+    /**
+     * 设备从 at 起故障 duration 秒。设备编号如 R1、L-HZ3、HZ3-1F-A1。
+     *
+     * <p>天轨小车停在原地，后车排队；升降机暂停转运。AGV 故障时整层 AGV 一起停、计划整体顺延，
+     * 这样一定无碰撞，但偏保守，第 6 章的局部修复再改进。同一设备的多次故障不能重叠。
+     */
+    public void injectBreakdown(String device, double at, double duration) {
+        Runnable breakDown;
+        Runnable repair;
+        RailCar car = world.railCars().stream().filter(c -> c.id().equals(device)).findFirst().orElse(null);
+        Lift lift = world.lifts().values().stream().filter(l -> l.id().equals(device)).findFirst().orElse(null);
+        SimWorld.Floor floor = world.floors().values().stream()
+                .filter(f -> f.agvs().stream().anyMatch(a -> a.id().equals(device))).findFirst().orElse(null);
+        if (car != null) {
+            breakDown = () -> railMotion.breakDown(car);
+            repair = () -> railMotion.repair(car, duration);
+        } else if (lift != null) {
+            breakDown = () -> liftService.breakDown(lift);
+            repair = () -> liftService.repair(lift, duration, now);
+        } else if (floor != null) {
+            breakDown = () -> freeze(floor, now + duration);
+            repair = () -> { };
+        } else {
+            throw new IllegalArgumentException("没有设备 " + device);
+        }
+        events.add(at, Type.Breakdown, device, () -> {
+            metrics.countBreakdown();
+            breakDown.run();
+        });
+        events.add(at + duration, Type.Repair, device, repair);
+    }
+
+    /** 在 at 时刻把作业的预计停机改成 newStop；作业已停机则不改。实际停机时刻不受影响。 */
+    public void injectPredictionUpdate(String jobId, double at, double newStop) {
+        events.add(at, Type.PredictionUpdate, jobId, () -> world.jobs().stream()
+                .filter(j -> j.id().equals(jobId) && !j.isStopped())
+                .forEach(j -> j.setPredictedStop(newStop)));
+    }
+
+    /** 整层 AGV 停到 until，未完成的动作整体顺延。 */
+    private void freeze(SimWorld.Floor floor, double until) {
+        double speed = scenario.floors().agvSpeedCellsPerSec();
+        String mapId = floor.map().id();
+        int from = (int) Math.floor(now * speed + 1e-9);
+        int to = (int) Math.ceil(until * speed - 1e-9);
+        int delay = to - Math.max(from, frozenUntil.getOrDefault(mapId, 0));
+        if (delay <= 0) {
+            return;
+        }
+        frozenUntil.put(mapId, to);
+        for (Agv a : floor.agvs()) {
+            if (a.path() != null) {
+                a.setPath(a.path().delayedAfter(from, delay));
+            }
+            if (!Double.isNaN(a.loadedAt())) {
+                a.setLoadedAt(a.loadedAt() + delay / speed);
+                scheduleLoaded(a);
+            }
+            if (!Double.isNaN(a.unloadedAt())) {
+                a.setUnloadedAt(a.unloadedAt() + delay / speed);
+                scheduleUnloaded(a);
+            }
+        }
+    }
+
     // ---- 结果 ----
+
+    public Scenario scenario() { return scenario; }
 
     public RunResult result() {
         int waiting = waitingForRail.size()
@@ -259,25 +360,18 @@ public class Simulator {
     private void machineStopped(ChangeoverJob job) {
         job.markStopped();
         job.machine().setState(Machine.State.STOPPED);
-        events.add(now + scenario.workload().unloadTime(), Type.UnloadDone, job.id() + "-tube", () -> {
-            job.markUnloaded();
+        events.add(now + scenario.workload().doffTime(), Type.UnloadDone, job.id(), () -> {
+            job.markDoffed();
             release(job, Material.KONG_GUAN);
-            checkReady(job);
+            advanceJob(job);
         });
-        startDoffing(job);
     }
 
-    private void startDoffing(ChangeoverJob job) {
-        if (job.tryStartDoffing()) {
-            events.add(now + scenario.workload().doffTime(), Type.UnloadDone, job.id() + "-doff", () -> {
-                job.markDoffed();
-                release(job, Material.BAOFU_SHA);
-                checkReady(job);
-            });
+    /** 落纱完成或有物料送达后，看能不能释放包覆纱、能不能开机。 */
+    private void advanceJob(ChangeoverJob job) {
+        if (job.tryReleaseYarn()) {
+            release(job, Material.BAOFU_SHA);
         }
-    }
-
-    private void checkReady(ChangeoverJob job) {
         if (job.tryReady(now)) {
             job.machine().setState(Machine.State.CHANGING);
             events.add(now + scenario.workload().changeoverBaseTime(), Type.ChangeoverDone, job.machine().id(),
@@ -326,8 +420,7 @@ public class Simulator {
         t.setDelivered(now);
         transports.remove(t.id());
         if (t.job() != null) {
-            startDoffing(t.job());
-            checkReady(t.job());
+            advanceJob(t.job());
         }
     }
 

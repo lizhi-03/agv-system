@@ -56,7 +56,7 @@ public class FcfsDispatcher implements Dispatcher {
             Transport t = it.next();
             Location from = t.segment().from();
             double s = sim.world().track().stationOf(from.workshop()).s();
-            RailCar car = sim.world().railCars().stream().filter(c -> c.chain().isEmpty())
+            RailCar car = sim.world().railCars().stream().filter(c -> c.chain().isEmpty() && !c.broken())
                     .min(Comparator.<RailCar>comparingDouble(c -> sim.world().track().distance(c.s(), s))
                             .thenComparing(RailCar::id))
                     .orElse(null);

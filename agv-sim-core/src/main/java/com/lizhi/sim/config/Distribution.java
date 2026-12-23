@@ -34,6 +34,14 @@ public record Distribution(String dist, Double value, Double mu, Double sigma) {
         };
     }
 
+    public double mean() {
+        return switch (dist) {
+            case "const" -> value;
+            case "normal" -> mu;
+            default -> Math.exp(mu + sigma * sigma / 2);
+        };
+    }
+
     /** 取时长：负值按 0 算。 */
     public double sampleDuration(SplittableRandom random) {
         return Math.max(0, sample(random));

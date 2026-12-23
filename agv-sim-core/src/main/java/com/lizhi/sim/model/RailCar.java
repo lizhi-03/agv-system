@@ -20,6 +20,19 @@ public class RailCar {
         this.s = s;
     }
 
+    private boolean broken;
+    private double doneAt = Double.NaN;
+
+    public boolean broken() { return broken; }
+
+    /** 故障的车停在原地，后车排队。 */
+    public void setBroken(boolean broken) { this.broken = broken; }
+
+    /** 本次停靠应结束的时刻，故障会推迟它；没有在停靠计时为 NaN。 */
+    public double doneAt() { return doneAt; }
+
+    public void setDoneAt(double t) { doneAt = t; }
+
     /** 接一段天轨搬运：到 from 站装，到 to 站卸。 */
     public void assign(Carrier carrier, RailStation from, RailStation to) {
         chain.addLast(new RailStop(from, RailStop.Action.LOAD, carrier));

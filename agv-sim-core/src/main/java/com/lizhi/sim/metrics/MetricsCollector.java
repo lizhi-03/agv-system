@@ -26,6 +26,7 @@ public class MetricsCollector {
     private final Map<String, Double> lastS = new HashMap<>();
     private final Map<String, Integer> lastCell = new HashMap<>();
     private int bufferPeak;
+    private int breakdowns;
     private int collisions;
 
     public MetricsCollector(double warmup) {
@@ -34,6 +35,10 @@ public class MetricsCollector {
 
     public void countCollision() {
         collisions++;
+    }
+
+    public void countBreakdown() {
+        breakdowns++;
     }
 
     /** 在时刻 now、推进 dt 之后采样。 */
@@ -76,22 +81,23 @@ public class MetricsCollector {
     public RunResult summarize(SimWorld world, int waiting) {
         List<ChangeoverJob> jobs = world.jobs();
         List<ChangeoverJob> ready = jobs.stream().filter(ChangeoverJob::isReady).toList();
+        List<ChangeoverJob> stopped = jobs.stream().filter(ChangeoverJob::isStopped).toList();
         double total = ready.stream().mapToDouble(ChangeoverJob::downtime).sum();
         int agvs = world.floors().values().stream().mapToInt(f -> f.agvs().size()).sum();
         double liftTotal = world.lifts().values().stream().mapToDouble(l -> liftBusy.getOrDefault(l.id(), 0.0)).sum();
         double liftMax = world.lifts().values().stream().mapToDouble(l -> liftBusy.getOrDefault(l.id(), 0.0)).max()
                 .orElse(0);
         return new RunResult(jobs.size(),
-                (int) jobs.stream().filter(ChangeoverJob::isStopped).count(), ready.size(),
+                stopped.size(), ready.size(),
                 total, ratio(total, ready.size()), ready.stream().mapToDouble(ChangeoverJob::downtime).max().orElse(0),
-                ratio(ready.stream().filter(ChangeoverJob::deliveredOnTime).count(), ready.size()),
+                ratio(stopped.stream().filter(ChangeoverJob::deliveredOnTime).count(), stopped.size()),
                 (int) jobs.stream().flatMap(j -> j.transports().stream()).filter(t -> !Double.isNaN(t.release())).count(),
                 (int) jobs.stream().flatMap(j -> j.transports().stream()).filter(t -> t.isDelivered()).count(),
                 waiting,
                 ratio(railBusy, observed * world.railCars().size()), ratio(railEmpty, railDistance),
                 ratio(agvBusy, observed * agvs), ratio(agvEmptyMoves, agvMoves),
                 ratio(liftTotal, observed * world.lifts().size()), ratio(liftMax, observed),
-                bufferPeak, collisions);
+                bufferPeak, breakdowns, collisions);
     }
 
     private static double ratio(double a, double b) {
