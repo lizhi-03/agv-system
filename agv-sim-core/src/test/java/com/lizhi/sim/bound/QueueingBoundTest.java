@@ -51,6 +51,23 @@ class QueueingBoundTest {
     }
 
     @Test
+    @DisplayName("定理 3.2：天轨车队能力 = 车数 / (n · (C / 2v + 装 + 卸))，是当前参数下的瓶颈")
+    void railFleetRate() throws IOException {
+        Scenario s = constant(4);
+        SimWorld w = new SimWorld(s, TestData.maps());
+        QueueingBound b = new QueueingBound(s, w);
+        double all = w.machines().size();
+        double hz1 = w.machines().keySet().stream().filter(m -> m.startsWith("HZ1")).count();
+        double hz2 = w.machines().keySet().stream().filter(m -> m.startsWith("HZ2")).count();
+        // 天轨段数：HZ1 的机台 6（不含空载具车、包覆纱），HZ2 的机台 8（不含包覆料、空包覆管），其余 14
+        double n = (6 * hz1 + 8 * hz2 + 14 * (all - hz1 - hz2)) / all;
+        // 来回两段的载货里程正好凑成一圈，所以平均每段半圈，与站位和巡行方向无关
+        double service = 448 / 2.0 + 30 + 30;
+        assertEquals(3600 * 6 / (n * service), b.resourceRates().get(QueueingBound.RAIL_FLEET), 1e-6);
+        assertEquals(QueueingBound.RAIL_FLEET, b.bottleneck());
+    }
+
+    @Test
     @DisplayName("单次换批下界：天轨一圈 + 起点站装卸；停机晚时由停机时刻决定")
     void completionBound() throws IOException {
         Scenario s = constant(4);
@@ -78,7 +95,6 @@ class QueueingBoundTest {
             BoundReport r = BoundReport.of(sim);
             assertTrue(r.throughputRatio() > 0 && r.throughputRatio() < 1, r.toString());
             assertTrue(r.agvApproxRatio() < 1, r.toString());
-            assertTrue(r.measuredRate() < r.railFleetRate(), r.toString());
             QueueingBound b = new QueueingBound(s, sim.world());
             int finished = 0;
             for (ChangeoverJob job : sim.world().jobs()) {

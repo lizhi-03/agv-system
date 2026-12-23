@@ -14,8 +14,7 @@ import java.util.List;
  * @param agvApproxRatio  实测 / 命题 3.3 近似
  * @param gapToLb         （完成时间 − 下界）/ 下界，对 14 次搬运全部送完的作业取平均；没有则为 0
  */
-public record BoundReport(double maxRate, String bottleneck, double agvRate, double railFleetRate,
-                          double measuredRate, double throughputRatio, double agvApproxRatio, double gapToLb) {
+public record BoundReport(double maxRate, String bottleneck, double agvRate, double measuredRate, double throughputRatio, double agvApproxRatio, double gapToLb) {
 
     /** 在仿真跑到 sim.now() 之后调用。 */
     public static BoundReport of(Simulator sim) {
@@ -28,7 +27,7 @@ public record BoundReport(double maxRate, String bottleneck, double agvRate, dou
         double rate = hours > 0 ? delivered / 14.0 / hours : 0;
         double gap = jobs.stream().filter(j -> j.transports().stream().allMatch(Transport::isDelivered))
                 .mapToDouble(j -> completionTime(j) / b.completionLowerBound(j) - 1).average().orElse(0);
-        return new BoundReport(b.maxRate(), b.bottleneck(), b.agvRate(), b.railFleetRate(), rate,
+        return new BoundReport(b.maxRate(), b.bottleneck(), b.agvRate(), rate,
                 rate / b.maxRate(), rate / b.agvRate(), gap);
     }
 

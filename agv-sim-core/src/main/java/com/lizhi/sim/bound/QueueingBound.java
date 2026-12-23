@@ -20,14 +20,17 @@ import java.util.Map;
  * 换批能力上界和单次换批完成时间下界。假设各机台换批频率相同（与 RandomWorkload 一致），服务时间取均值。
  *
  * <ul>
- *   <li>定理 3.2：固定服务时间资源 r 的能力 c_r / (E[S_r]·n_r)，n_r 为一次换批平均要用 r 几次。
- *       r 取升降机、天轨站（同时只停一台小车）、接驳点和升降机口（同时只停一台 AGV）。</li>
+ *   <li>定理 3.2：资源 r 的能力 c_r / (E[S_r]·n_r)，n_r 为一次换批平均要用 r 几次。
+ *       r 取升降机、天轨站（同时只停一台小车）、接驳点和升降机口（同时只停一台 AGV），以及天轨车队
+ *       {@link #RAIL_FLEET}：c_r 为小车数，每段天轨搬运至少占用一台小车“载货行驶 + 装 + 卸”这么久，
+ *       不计空驶和排队，所以仍是上界。</li>
  *   <li>命题 3.3：AGV 层乐观近似，每段服务时间 = 最短路 / 速度 + 装卸，不计空驶和拥堵，不是严格上界。</li>
- *   <li>天轨车队：每段至少占用一台小车“载货行驶 + 装 + 卸”这么久，不计空驶和排队。文档的资源表里没有这一项，
- *       单独给出，不并入 {@link #maxRate()}。</li>
  * </ul>
  */
 public class QueueingBound {
+
+    /** 天轨车队在 {@link #resourceRates()} 里的名字。 */
+    public static final String RAIL_FLEET = "R-FLEET";
 
     private final Scenario scenario;
     private final SimWorld world;
@@ -37,7 +40,6 @@ public class QueueingBound {
     private final double liftTime;
     private final Map<String, Double> resourceRates = new LinkedHashMap<>();
     private final Map<String, Double> agvRates = new LinkedHashMap<>();
-    private double railFleetRate;
 
     public QueueingBound(Scenario scenario, SimWorld world) {
         this.scenario = scenario;
@@ -65,13 +67,9 @@ public class QueueingBound {
 
     public Map<String, Double> agvRates() { return agvRates; }
 
-    /** 天轨车队能力上界（次/小时）。 */
-    public double railFleetRate() { return railFleetRate; }
-
     private void compute() {
         Map<String, Double> busy = new LinkedHashMap<>();
         Map<String, Double> agvBusy = new LinkedHashMap<>();
-        double[] railBusy = {0};
         double speed = scenario.floors().agvSpeedCellsPerSec();
         Map<String, PrioritizedPlanner> planners = new LinkedHashMap<>();
         world.floors().forEach((id, f) -> planners.put(id, new PrioritizedPlanner(f.map(), f.agvs())));
@@ -98,7 +96,7 @@ public class QueueingBound {
                             var b = track.stationOf(s.to().workshop());
                             busy.merge(a.id(), railDwell, Double::sum);
                             busy.merge(b.id(), railDwell, Double::sum);
-                            railBusy[0] += track.distance(a.s(), b.s()) / track.speed() + 2 * railDwell;
+                            busy.merge(RAIL_FLEET, railTime(s, track) / world.railCars().size(), Double::sum);
                         }
                     }
                 }
@@ -106,7 +104,6 @@ public class QueueingBound {
         }
         busy.forEach((r, sum) -> resourceRates.put(r, 3600 * machines / sum));
         agvBusy.forEach((m, sum) -> agvRates.put(m, 3600 * world.floors().get(m).agvs().size() * machines / sum));
-        railFleetRate = 3600 * world.railCars().size() * machines / railBusy[0];
     }
 
     private void addStop(Map<String, Double> busy, Location loc) {
